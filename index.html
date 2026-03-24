@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>كشف استلام الوارد - النسخة التجريبية السحابية</title>
+    
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+
+    <style>
+        :root { --primary: #1e3a5f; --accent: #3498db; --success: #27ae60; --danger: #e74c3c; --stats-bg: #ebf2fa; --warning: #f39c12; }
+        body { font-family: 'Segoe UI', Tahoma, sans-serif; background: #f4f7f9; margin: 0; padding-bottom: 120px; }
+        
+        .demo-banner { background: var(--warning); color: #000; padding: 5px; font-weight: bold; font-size: 14px; text-align: center; border-bottom: 1px solid #ddd; }
+        .header { background: white; padding: 15px; position: sticky; top: 0; z-index: 1000; box-shadow: 0 2px 10px rgba(0,0,0,0.1); text-align: center; }
+        
+        .stats-panel { background: var(--stats-bg); margin: 10px; padding: 15px; border-radius: 12px; border: 1px solid var(--accent); display: none; }
+        .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; margin-top: 10px; }
+        .stat-card { background: white; padding: 10px; border-radius: 8px; text-align: center; border-bottom: 3px solid var(--accent); }
+        .stat-card h4 { margin: 0; font-size: 12px; color: var(--primary); }
+        .stat-card span { font-size: 18px; font-weight: bold; color: var(--accent); }
+
+        .search-box { width: 90%; max-width: 500px; padding: 12px; border: 2px solid var(--accent); border-radius: 25px; outline: none; margin-top: 10px; }
+        
+        .custom-select-container { position: relative; width: 100%; }
+        .select-trigger { width: 96%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; background: white; cursor: pointer; text-align: right; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .select-dropdown { position: absolute; top: 100%; left: 0; right: 0; background: white; border: 1px solid var(--accent); border-radius: 8px; z-index: 5000; display: none; max-height: 300px; overflow-y: auto; box-shadow: 0 5px 15px rgba(0,0,0,0.2); }
+        .select-search { width: 90% !important; margin: 5px auto; display: block; border: 1px solid #ddd; padding: 8px; border-radius: 5px; }
+        .select-options div { padding: 10px; cursor: pointer; border-bottom: 1px solid #eee; font-size: 13px; text-align: right; }
+        .select-options div:hover { background: #f0f7ff; color: var(--accent); }
+        .disabled-trigger { background: #f8fafc; cursor: not-allowed; color: #64748b; }
+
+        table { width: 100%; border-collapse: collapse; min-width: 1600px; background: white; }
+        th { background: var(--primary); color: white; padding: 12px; border: 1px solid #142b4a; font-size: 14px; }
+        td { border: 1px solid #e2e8f0; padding: 8px; text-align: center; vertical-align: middle;}
+        input[type="text"], input[type="date"] { width: 96%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 13px; }
+
+        .sig-container { position: relative; width: 180px; margin: auto; }
+        .sig-cell { width: 180px; height: 80px; border: 1.5px dashed #94a3b8; border-radius: 6px; background: #fff; cursor: crosshair;}
+        .sig-locked { border: 2.5px solid var(--success) !important; background: #f0fdf4; pointer-events: none !important; }
+        .btn-clear-sig { background: #eee; color: #333; border: 1px solid #ccc; padding: 4px 8px; border-radius: 4px; font-size: 11px; cursor: pointer; margin-top: 4px; display: none;}
+        
+        .controls { position: fixed; bottom: 0; left: 0; right: 0; background: white; padding: 15px; display: flex; justify-content: center; gap: 10px; box-shadow: 0 -5px 15px rgba(0,0,0,0.1); z-index: 2000; }
+        button.main-btn { padding: 10px 20px; border: none; border-radius: 8px; color: white; font-weight: bold; cursor: pointer; }
+        .timer-info { font-size: 10px; font-weight: bold; display: block; height: 14px; }
+        @media print { .header, .controls, .stats-panel, .timer-info, .demo-banner, .btn-clear-sig { display: none !important; } }
+    </style>
+</head>
+<body>
+
+<div class="demo-banner">✨ النسخة التجريبية (Beta) - المزامنة السحابية مفعلة</div>
+
+<div class="header">
+    <h1 style="margin:0; color:var(--primary); font-size: 22px;">كشف استلام الوارد قبل التسجيل</h1>
+    <div style="margin-top:10px;">
+        <button onclick="toggleStats()" class="main-btn" style="background:var(--primary);">📊 إحصائيات الموظفين</button>
+    </div>
+    <div id="statsPanel" class="stats-panel"><div id="statsGrid" class="stats-grid"></div></div>
+    <input type="text" id="searchInput" class="search-box" placeholder="بحث شامل (جهة، رقم، ملاحظات)..." onkeyup="renderTable()">
+    <div id="pagination" style="margin-top:10px;"></div>
+</div>
+
+<div style="padding:10px;">
+    <div style="overflow-x:auto; border-radius:12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1);">
+        <table>
+            <thead>
+                <tr>
+                    <th>#</th>
+                    <th style="width:300px;">جهة الوارد (بحث ذكي)</th>
+                    <th>رقم الرسالة</th>
+                    <th style="width:200px;">موجه إلى</th>
+                    <th>الملاحظات</th>
+                    <th>التاريخ</th>
+                    <th>المستلم (قفل 60ث)</th>
+                    <th>مستلم البريد</th>
+                    <th>التوقيع (قفل 20ث)</th>
+                </tr>
+            </thead>
+            <tbody id="tableContent"></tbody>
+        </table>
+    </div>
+</div>
+
+<div class="controls">
+    <button onclick="window.print()" class="main-btn" style="background:var(--success);">حفظ PDF 📄</button>
+    <button onclick="clearSystem()" class="main-btn" style="background:var(--danger);">تصفير السجل 🔒</button>
+</div>
+
+<script>
+    // إعدادات Firebase الخاصة بك
+    const firebaseConfig = {
+        apiKey: "AIzaSyBZMO6QhwkYXYf_vA7znWrrq2PvXQ8biHc",
+        authDomain: "ward-system-43e44.firebaseapp.com",
+        databaseURL: "https://ward-system-43e44-default-rtdb.firebaseio.com/",
+        projectId: "ward-system-43e44",
+        storageBucket: "ward-system-43e44.firebasestorage.app",
+        messagingSenderId: "1016661918924",
+        appId: "1:1016661918924:web:4ec77428a99c9b63b02e69"
+    };
+
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+    
+    const TOTAL_ROWS = 1000;
+    const ROWS_PER_PAGE = 50;
+    let currentPage = 1;
+    let cloudData = {};
+    let dataTimers = {}, sigTimers = {};
+
+    // القائمة الكاملة التي زودتني بها
+    const organizations = [
+        "شؤون البلاط السلطاني", "ديوان البلاط السلطاني", "الحرس السلطاني العماني", "وزارة الدفاع", "شرطة عمان السلطانية", "جهاز الرقابة", "الامانة العامة لملجس الوزراء", "وزارة السياحة", "وزارة العدل", "وزارة الاقتصاد", "وزارة العدل والشؤون القانونية", "وزارة الاوقاف والشؤون الدينية", "وزارة الطاقة", "وزارة التنمية الاجتماعية", "وزارة التجارة", "وزارة الثروة الزراعية والسمكية وموارد المياه", "وزارة الصحة", "وزارة الثقافة والرياضة", "وزارة النقل والاتصالات وتقنية المعلومات", "وزارة التعليم", "وزارة الاعلام", "وزارة الخارجية", "وزارة الداخلية", "وزارة العمل", "جهاز الاستثمار العماني", "هيئة الطيران المدني", "هيئة تنظيم الاتصالات", "هيئة تنظيم الخدمات العامة", "بريد عمان", "غرفة تجارة وصناعة عمان", "هيئة المشاريع والمناقصات والمحتوى المحلي", "الهيئة العامة للمناطق الاقتصادية الخاصة والمناطق الحرة", "هيئة حماية المستهلك", "هيئة الاعتماد الأكاديمي وضمان جودة التعليم", "الأكاديمية السلطانية للإدارة", "المركز الوطني للإحصاء والمعلومات", "الهيئة العمانية للأعمال الخيرية", "مجلس الشورى", "مجلس الدولة", "صندوق الحماية الاجتماعية", "جامعة السلطان قابوس", "جامعة التقنية والعلوم التطبيقية", "الأمانة العامة للاحتفالات الوطنية", "صندوق تقاعد موظفي الخدمة المدنية", "تنمية طاقة عمان", "شركة أوكيو (OQ)", "الشركة العمانية للتنمية السياحية (عمران)", "مجموعة نماء", "الطيران العماني", "كلية العلوم الشرعية", "هيئة الوثائق والمحفوظات الوطنية", "المعهد العالي للقضاء", "المجلس الاعلى للقضاء", "هيئة تنمية المؤسسات الصغيرة والمتوسطة", "بنك مسقط", "البنك الوطني العماني", "بنك ظفار", "بنك نزوى", "بنك عمان العربي", "البنك الاهلي", "بنك العز", "بنك الاسكان", "بنك التنمية العماني", "بنك أبوظبي التجاري", "محافظة مسقط", "محافظة جنوب الباطنة", "محافظة شمال الباطنة", "محافظة مسندم", "محافظة الظاهرة", "محافظة البريمي", "محافظة شمال الشرقية", "محافظة جنوب الشرقية", "محافظة الوسطى", "محافظة ظفار", "محافظة الداخلية", "جهاز الضرائب", "المديرية العامة للمالية بصلالة", "مكتب نائب رئيس الوزراء", "المدينة الطبية الجامعية", "البنك المركزي العماني", "وحدة تنفيذ رؤية عمان 2040", "وزارة الاسكان", "بلدية مسقط", "صندوق تقاعد الاجهزة العسكرية والامنية", "الشركة العمانية للغاز الطبيعي المسال", "البرنامج الوطني للاستدامة المالية", "هيئة البحث العلمي والابتكار", "المتحف الوطني", "➕ إضافة جهة أخرى..."
+    ];
+
+    const departments = ["مكتب الوزير", "رئيس المكتب", "الدائرة الخاصة", "التعاون الدولي", "مكتب الوكيل", "الميزانية", "الموارد البشرية", "➕ إضافة قسم..."];
+    const employees = ["سامي", "مازن", "محمود", "المقداد", "ياسمين", "جميلة", "وضحة", "منى", "سليمان", "حمد", "هيثم", "خليل"];
+    const mailReceivers = ["أحمد", "جميل", "خليل", "سامي", "محمد", "➕ إضافة مستلم..."];
+
+    db.ref('rows').on('value', (snapshot) => {
+        cloudData = snapshot.val() || {};
+        renderTable();
+        updateStatistics();
+    });
+
+    function updateStatistics() {
+        const grid = document.getElementById('statsGrid'); grid.innerHTML = '';
+        const counts = {}; employees.forEach(e => counts[e] = 0);
+        const today = new Date().toLocaleDateString('en-CA');
+        Object.values(cloudData).forEach(row => {
+            if (row.v5 === today && row.v6 && counts.hasOwnProperty(row.v6)) counts[row.v6]++;
+        });
+        for (const [name, count] of Object.entries(counts)) {
+            grid.innerHTML += `<div class="stat-card"><h4>${name}</h4><span>${count}</span></div>`;
+        }
+    }
+
+    function renderTable() {
+        const filter = document.getElementById('searchInput').value.toLowerCase();
+        const tbody = document.getElementById('tableContent'); tbody.innerHTML = '';
+        const start = (currentPage - 1) * ROWS_PER_PAGE + 1;
+        const end = Math.min(start + ROWS_PER_PAGE - 1, TOTAL_ROWS);
+
+        for (let i = start; i <= end; i++) {
+            const saved = cloudData[`row-${i}`] || {};
+            const rowString = Object.values(saved).join(' ').toLowerCase();
+            if (filter && !rowString.includes(filter)) continue;
+
+            const row = document.createElement('tr');
+            row.innerHTML = `
+                <td>${i}</td>
+                <td>${createSearchSelect(i, 'v1', organizations, saved.v1, saved.l)}</td>
+                <td><input type="text" id="v2-${i}" value="${saved.v2||''}" onchange="saveField(${i},'v2',this.value)" ${saved.l?'disabled':''}></td>
+                <td>${createSearchSelect(i, 'v3', departments, saved.v3, saved.l)}</td>
+                <td><input type="text" id="v4-${i}" value="${saved.v4||''}" onchange="saveField(${i},'v4',this.value)" ${saved.l?'disabled':''}></td>
+                <td><input type="date" id="v5-${i}" value="${saved.v5||''}" onchange="saveField(${i},'v5',this.value)" ${saved.l?'disabled':''}></td>
+                <td>${createSearchSelect(i, 'v6', employees, saved.v6, saved.l, true)}</td>
+                <td>${createSearchSelect(i, 'v7', mailReceivers, saved.v7, saved.l)}</td>
+                <td>
+                    <div class="sig-container">
+                        <canvas id="c-${i}" class="sig-cell ${saved.sl?'sig-locked':''}" width="180" height="80"></canvas>
+                        <button id="clear-btn-${i}" class="btn-clear-sig" onclick="clearSig(${i})" style="display:${(saved.s && !saved.sl)?'inline-block':'none'}">مسح 🗑️</button>
+                    </div>
+                    <span id="dt-${i}" class="timer-info" style="color:orange"></span>
+                    <span id="st-${i}" class="timer-info" style="color:red"></span>
+                </td>
+            `;
+            tbody.appendChild(row);
+            initSig(i, saved.s, saved.sl);
+        }
+        renderPagination();
+    }
+
+    function createSearchSelect(id, field, opts, val, isLocked, isEmp=false) {
+        return `
+            <div class="custom-select-container">
+                <div id="trig-${field}-${id}" class="select-trigger ${isLocked?'disabled-trigger':''}" onclick="openDrop('${field}',${id},${isLocked})">${val||'اختر...'}</div>
+                <div id="drop-${field}-${id}" class="select-dropdown">
+                    <input type="text" class="select-search" placeholder="بحث..." onkeyup="filterOpts('${field}',${id})">
+                    <div id="opts-${field}-${id}" class="select-options">
+                        ${opts.map(o => `<div onclick="setVal('${field}',${id},'${o}',${isEmp})">${o}</div>`).join('')}
+                    </div>
+                </div>
+                <input type="hidden" id="${field}-${id}" value="${val||''}">
+            </div>`;
+    }
+
+    function saveField(id, field, value) {
+        const update = {}; update[field] = value;
+        db.ref('rows/row-' + id).update(update);
+    }
+
+    function setVal(f, id, v, isEmp) {
+        if(v.includes("إضافة")) v = prompt("أدخل القيمة الجديدة:");
+        if(!v) return;
+        saveField(id, f, v);
+        if(isEmp) startTimer(id, 'data', 60);
+    }
+
+    function initSig(id, imgData, locked) {
+        const cvs = document.getElementById(`c-${id}`); const ctx = cvs.getContext('2d');
+        if(imgData) { const img = new Image(); img.onload=()=>ctx.drawImage(img,0,0); img.src=imgData; }
+        if(locked) return;
+        let drawing = false;
+        const stop = () => { if(drawing) { drawing=false; db.ref('rows/row-' + id).update({s: cvs.toDataURL()}); startTimer(id, 'sig', 20); } };
+        cvs.onmousedown = () => {drawing=true; ctx.beginPath();};
+        cvs.ontouchstart = (e) => {drawing=true; ctx.beginPath(); e.preventDefault();};
+        window.addEventListener('mouseup', stop); window.addEventListener('touchend', stop);
+        cvs.onmousemove = (e) => { if(drawing) draw(e, cvs, ctx); };
+        cvs.ontouchmove = (e) => { if(drawing) draw(e.touches[0], cvs, ctx); e.preventDefault(); };
+    }
+
+    function draw(e, cvs, ctx) {
+        const r = cvs.getBoundingClientRect();
+        ctx.lineTo(e.clientX - r.left, e.clientY - r.top); ctx.stroke();
+    }
+
+    function clearSig(id) {
+        db.ref('rows/row-' + id).update({s: null});
+        if(sigTimers[id]) clearInterval(sigTimers[id]);
+        document.getElementById(`st-${id}`).innerText = "";
+    }
+
+    function startTimer(id, type, time) {
+        let left = time;
+        const timerId = setInterval(() => {
+            const el = document.getElementById(type === 'data' ? `dt-${id}` : `st-${id}`);
+            if(el) el.innerText = `قفل ${type==='data'?'بيانات':'توقيع'}: ${left}ث`;
+            if(left-- <= 0) {
+                clearInterval(timerId);
+                const update = {}; update[type === 'data' ? 'l' : 'sl'] = true;
+                db.ref('rows/row-' + id).update(update);
+            }
+        }, 1000);
+        if(type==='data') dataTimers[id] = timerId; else sigTimers[id] = timerId;
+    }
+
+    function clearSystem() {
+        if(confirm("تنبيه: سيتم مسح قاعدة البيانات السحابية بالكامل!") && prompt("أدخل الرمز:") === "1234") db.ref('rows').remove();
+    }
+
+    function openDrop(f, id, lock) { if(!lock) { document.querySelectorAll('.select-dropdown').forEach(d=>d.style.display='none'); document.getElementById(`drop-${f}-${id}`).style.display='block'; } }
+    function filterOpts(f, id) {
+        const s = document.getElementById(`drop-${f}-${id}`).querySelector('input').value.toLowerCase();
+        const divs = document.getElementById(`opts-${f}-${id}`).querySelectorAll('div');
+        divs.forEach(d => d.style.display = d.innerText.toLowerCase().includes(s) ? 'block' : 'none');
+    }
+    function renderPagination() {
+        const nav = document.getElementById('pagination'); nav.innerHTML = '';
+        for(let i=1; i<=20; i++) {
+            const b = document.createElement('button'); b.innerText = i; b.style.margin="2px";
+            b.style.background = (i===currentPage ? "#3498db":"#fff");
+            b.onclick = () => { currentPage=i; renderTable(); };
+            nav.appendChild(b);
+        }
+    }
+    function toggleStats() { const p = document.getElementById('statsPanel'); p.style.display = (p.style.display==='none'?'block':'none'); }
+    window.onclick = (e) => { if (!e.target.matches('.select-trigger') && !e.target.matches('.select-search')) document.querySelectorAll('.select-dropdown').forEach(d => d.style.display = 'none'); };
+</script>
+</body>
+</html>
